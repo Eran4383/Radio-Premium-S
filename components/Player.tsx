@@ -39,7 +39,13 @@ const Player: React.FC<PlayerProps> = (props) => {
   const isPlaying = status === 'PLAYING';
   const isLoading = status === 'LOADING';
 
-  const { audioRef, attemptRecovery } = useAudioEngine({
+  const {
+    audioRef,
+    handleAudioPlaying,
+    handleAudioPause,
+    handleAudioStalled,
+    handleAudioError,
+  } = useAudioEngine({
     status, station, volume, eqPreset, customEqSettings, shouldUseProxy: !!shouldUseProxy, onPlayerEvent, setFrequencyData, isPlaying, trackInfo, onPlay, onPause, onNext, onPrev
   });
 
@@ -53,7 +59,15 @@ const Player: React.FC<PlayerProps> = (props) => {
           <PlayerInfo station={station} trackInfo={trackInfo} status={status} error={error} showNextSong={showNextSong} onOpenNowPlaying={onOpenNowPlaying} onOpenActionMenu={onOpenActionMenu} isMarqueeProgramEnabled={isMarqueeProgramEnabled} isMarqueeCurrentTrackEnabled={isMarqueeCurrentTrackEnabled} isMarqueeNextTrackEnabled={isMarqueeNextTrackEnabled} marqueeSpeed={marqueeSpeed} marqueeDelay={marqueeDelay} />
           <PlayerControls isActuallyPlaying={isPlaying} isLoading={isLoading} onPlayPause={onPlayPause} onPrev={onPrev} onNext={onNext} />
         </div>
-        <audio ref={audioRef} onPlaying={() => onPlayerEvent({ type: 'STREAM_STARTED' })} onPause={() => onPlayerEvent({ type: 'STREAM_PAUSED' })} onTimeUpdate={() => {}} onStalled={() => attemptRecovery()} onWaiting={() => {}} onError={() => onPlayerEvent({ type: 'STREAM_ERROR', payload: "שגיאה בניגון התחנה."})} />
+        <audio
+          ref={audioRef}
+          onPlaying={handleAudioPlaying}
+          onPause={handleAudioPause}
+          onTimeUpdate={() => {}}
+          onStalled={handleAudioStalled}
+          onWaiting={() => {}}
+          onError={handleAudioError}
+        />
       </div>
     </div>
   );

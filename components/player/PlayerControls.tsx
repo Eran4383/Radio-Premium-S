@@ -17,8 +17,8 @@ const PlayerControls: React.FC<PlayerControlsProps> = ({
   onNext
 }) => {
   return (
-    <div className="flex items-center gap-1 sm:gap-2">
-       <button onClick={onPrev} className="p-2 text-text-secondary hover:text-text-primary" aria-label="הקודם">
+    <div dir="ltr" className="flex items-center gap-1 sm:gap-2">
+       <button onClick={onNext} className="p-2 text-text-secondary hover:text-text-primary" aria-label="התחנה הבאה" title="שמאלה (תחנה הבאה)">
           <SkipPreviousIcon className="w-6 h-6" />
       </button>
       <button 
@@ -28,7 +28,7 @@ const PlayerControls: React.FC<PlayerControlsProps> = ({
       >
         {isActuallyPlaying || isLoading ? <PauseIcon className="w-7 h-7" /> : <PlayIcon className="w-7 h-7" />}
       </button>
-      <button onClick={onNext} className="p-2 text-text-secondary hover:text-text-primary" aria-label="הבא">
+      <button onClick={onPrev} className="p-2 text-text-secondary hover:text-text-primary" aria-label="התחנה הקודמת" title="ימינה (תחנה קודמת)">
           <SkipNextIcon className="w-6 h-6" />
       </button>
     </div>

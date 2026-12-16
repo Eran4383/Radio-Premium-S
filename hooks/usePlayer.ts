@@ -20,6 +20,18 @@ export const usePlayer = (displayedStations: Station[]) => {
     }
   }, [playerState.station, displayedStations]);
 
+  const handlePlay = useCallback(() => {
+    if (playerState.station) {
+      dispatch({ type: 'RESUME' });
+    } else if (displayedStations.length > 0) {
+      dispatch({ type: 'PLAY', payload: displayedStations[0] });
+    }
+  }, [playerState.station, displayedStations]);
+
+  const handlePause = useCallback(() => {
+    dispatch({ type: 'PAUSE' });
+  }, []);
+
   const handleNext = useCallback(() => {
     if (displayedStations.length === 0) return;
     const currentIndex = playerState.station 
@@ -51,6 +63,8 @@ export const usePlayer = (displayedStations: Station[]) => {
     setPreMuteVolume,
     handleSelectStation,
     handlePlayPause,
+    handlePlay,
+    handlePause,
     handleNext,
     handlePrev,
     handlePlayerEvent

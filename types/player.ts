@@ -10,6 +10,8 @@ export interface PlayerState {
 
 export type PlayerAction =
   | { type: 'PLAY'; payload: Station }
+  | { type: 'PAUSE' }
+  | { type: 'RESUME' }
   | { type: 'TOGGLE_PAUSE' }
   | { type: 'STREAM_STARTED' }
   | { type: 'STREAM_PAUSED' }

@@ -96,7 +96,7 @@ export default function App() {
 
   const { displayedStations, currentSortOrder, setSortOrder, handleReorder } = useStationsLogic(stations, activeSettings, setAllSettings, isFavorite);
 
-  const { playerState, frequencyData, setFrequencyData, preMuteVolume, setPreMuteVolume, handleSelectStation, handlePlayPause, handleNext, handlePrev, handlePlayerEvent } = usePlayer(displayedStations);
+  const { playerState, frequencyData, setFrequencyData, preMuteVolume, setPreMuteVolume, handleSelectStation, handlePlayPause, handlePlay, handlePause, handleNext, handlePrev, handlePlayerEvent } = usePlayer(displayedStations);
 
   const { trackInfo } = useTrackInfo(playerState.station);
 
@@ -227,7 +227,7 @@ export default function App() {
       isSettingsOpen={isSettingsOpen} setIsSettingsOpen={setIsSettingsOpen} handleToggleSettingsSection={handleToggleSettingsSection}
       handleManualUpdateCheck={handleManualUpdateCheck} updateStatus={updateStatus} isRebinding={isRebinding} setIsRebinding={setIsRebinding}
       stations={stations} displayedStations={displayedStations} stationsStatus={stationsStatus} error={error} handleSelectStation={handleSelectStation} isFavorite={isFavorite} toggleFavorite={toggleFavorite} handleReorder={handleReorder} handleAdminUpdate={handleAdminUpdate}
-      playerState={playerState} handlePlayerEvent={handlePlayerEvent} handlePlayPause={handlePlayPause} handlePlay={handlePlayPause} handlePause={handlePlayPause} handleNext={handleNext} handlePrev={handlePrev} handleVolumeChange={(v) => setAllSettings(s => ({...s, volume: v}))}
+      playerState={playerState} handlePlayerEvent={handlePlayerEvent} handlePlayPause={handlePlayPause} handlePlay={handlePlay} handlePause={handlePause} handleNext={handleNext} handlePrev={handlePrev} handleVolumeChange={(v) => setAllSettings(s => ({...s, volume: v}))}
       frequencyData={frequencyData} setFrequencyData={setFrequencyData as (data: Uint8Array) => void} trackInfo={trackInfo}
       isNowPlayingOpen={isNowPlayingOpen} setIsNowPlayingOpen={setIsNowPlayingOpen} isVisualizerFullscreen={isVisualizerFullscreen} setIsVisualizerFullscreen={setIsVisualizerFullscreen}
       actionMenuState={actionMenuState} closeActionMenu={closeActionMenu} openActionMenu={openActionMenu}
