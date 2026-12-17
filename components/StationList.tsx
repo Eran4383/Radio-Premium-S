@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Station, GridSize, SortOrder, DetectedDeviceType } from '../types';
 import { getCategory, CategoryType } from '../services/categoryService';
 import StationCard from './StationCard';
@@ -70,8 +70,36 @@ const StationList: React.FC<StationListProps> = ({
 }) => {
   const [draggedUuid, setDraggedUuid] = useState<string | null>(null);
   const [previewList, setPreviewList] = useState<Station[] | null>(null);
+  const listContainerRef = useRef<HTMLDivElement>(null);
   const isDraggable = sortOrder === 'custom';
   const isGroupedView = sortOrder.startsWith('category_');
+
+  useEffect(() => {
+    const uuid = currentStation?.stationuuid;
+    const container = listContainerRef.current;
+    if (!uuid || !container) return;
+
+    const escapedUuid =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(uuid)
+        : uuid.replace(/"/g, '\\"');
+    const cardEl = container.querySelector<HTMLElement>(
+      `[data-station-uuid="${escapedUuid}"]`
+    );
+    if (!cardEl) return;
+
+    const rect = cardEl.getBoundingClientRect();
+    const headerEl = document.querySelector<HTMLElement>('header');
+    const playerEl = document.querySelector<HTMLElement>('.fixed.bottom-0.z-30');
+    const topBoundary = headerEl ? headerEl.getBoundingClientRect().bottom + 8 : 120;
+    const bottomBoundary = playerEl
+      ? Math.min(window.innerHeight - 96, playerEl.getBoundingClientRect().top - 8)
+      : window.innerHeight - 104;
+
+    if (rect.top < topBoundary || rect.bottom > bottomBoundary) {
+      cardEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    }
+  }, [currentStation?.stationuuid]);
 
   const handleDragStart = (e: React.DragEvent<HTMLDivElement>, station: Station) => {
     if (!isDraggable) return;
@@ -130,7 +158,7 @@ const StationList: React.FC<StationListProps> = ({
           if (currentStations.length > 0) groups.push({ categoryTitle: currentCategory, stations: currentStations });
       }
       return (
-          <div className={`${containerPaddingClass} space-y-8`}>
+          <div ref={listContainerRef} className={`${containerPaddingClass} space-y-8`}>
               {groups.map((group, index) => (
                   <div key={`${group.categoryTitle}-${index}`}>
                       <h2 className="text-xl font-bold text-accent mb-4 px-2">{group.categoryTitle}</h2>
@@ -143,7 +171,7 @@ const StationList: React.FC<StationListProps> = ({
 
   const listToRender = previewList || stations;
   return (
-    <div className={`grid ${gridClasses} ${gridGapClass} ${containerPaddingClass}`} onDragOver={(e) => isDraggable && e.preventDefault()} onDrop={handleDrop} onDragEnd={handleDragEnd}>
+    <div ref={listContainerRef} className={`grid ${gridClasses} ${gridGapClass} ${containerPaddingClass}`} onDragOver={(e) => isDraggable && e.preventDefault()} onDrop={handleDrop} onDragEnd={handleDragEnd}>
       {listToRender.map(renderCard)}
     </div>
   );

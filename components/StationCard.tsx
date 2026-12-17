@@ -41,10 +41,11 @@ const StationCard: React.FC<StationCardProps> = ({
 
   return (
     <div 
+      data-station-uuid={station.stationuuid}
       draggable={isDraggable}
       onDragStart={(e) => onDragStart(e, station)}
       onDragOver={(e) => onDragOver(e, station)}
-      className={`${baseClasses} ${stateClasses} ${dragClasses} ${cardContentClasses.padding}`}
+      className={`${baseClasses} ${stateClasses} ${dragClasses} ${cardContentClasses.padding} scroll-mt-36 scroll-mb-36`}
       onClick={() => onSelectStation(station)}
     >
       {isStatusIndicatorEnabled && isCurrentlyPlaying && (
