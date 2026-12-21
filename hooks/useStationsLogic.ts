@@ -1,7 +1,7 @@
 import { useMemo, useCallback } from 'react';
 import { Station, StationFilter, SortOrder, AllSettings } from '../types';
 import { PRIORITY_STATIONS } from '../constants';
-import { getCategory, CategoryType } from '../services/categoryService';
+import { getCategory, CategoryType, is100PercentStation } from '../services/categoryService';
 
 export const useStationsLogic = (
   stations: Station[],
@@ -17,7 +17,7 @@ export const useStationsLogic = (
 
   const displayedStations = useMemo(() => {
     let list = [...(allSettings.filter === StationFilter.Favorites 
-      ? stations.filter(s => isFavorite(s.stationuuid)) 
+      ? stations.filter(s => isFavorite(s.stationuuid))
       : stations)];
     
     const customOrderMap = new Map(allSettings.customOrder.map((uuid, index) => [uuid, index]));
@@ -38,6 +38,10 @@ export const useStationsLogic = (
         break;
       case 'name_desc':
         list.sort((a, b) => b.name.localeCompare(a.name, 'he'));
+        break;
+      case 'category_percent100':
+        list = list.filter(is100PercentStation);
+        list.sort((a, b) => a.name.localeCompare(b.name, 'he'));
         break;
       case 'category_style':
       case 'category_identity':

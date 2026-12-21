@@ -135,7 +135,8 @@ export const loadSettingsFromLocalStorage = (): AllSettings => {
   const isMarqueeNextTrackEnabled = getFromLocal<boolean>('radio-marquee-next-enabled', defaultSettings.isMarqueeNextTrackEnabled);
   const marqueeSpeed = getFromLocal<number>('radio-marquee-speed', defaultSettings.marqueeSpeed);
   const marqueeDelay = getFromLocal<number>('radio-marquee-delay', defaultSettings.marqueeDelay);
-  const filter = getFromLocal<StationFilter>('radio-last-filter', defaultSettings.filter);
+  const rawFilter = getFromLocal<StationFilter>('radio-last-filter', defaultSettings.filter);
+  const filter = rawFilter === StationFilter.Favorites || rawFilter === StationFilter.All ? rawFilter : StationFilter.All;
   const sortOrderAll = getFromLocal<SortOrder>('radio-sort-order-all', defaultSettings.sortOrderAll);
   const sortOrderFavorites = getFromLocal<SortOrder>('radio-sort-order-favorites', defaultSettings.sortOrderFavorites);
   const keyMap = getFromLocal<KeyMap>('radio-key-map', defaultSettings.keyMap);

@@ -46,7 +46,7 @@ export const VISUALIZER_STYLE_LABELS: Record<VisualizerStyle, string> = {
 export const GRID_SIZES = [0, 1, 2, 3, 4, 5] as const;
 export type GridSize = typeof GRID_SIZES[number];
 
-export type SortOrder = 'priority' | 'name_asc' | 'name_desc' | 'custom' | 'category_style' | 'category_identity' | 'category_region' | 'category_nameStructure';
+export type SortOrder = 'priority' | 'name_asc' | 'name_desc' | 'custom' | 'category_style' | 'category_identity' | 'category_region' | 'category_nameStructure' | 'category_percent100';
 
 export enum StationFilter {
   All = 'הכל',
@@ -173,6 +173,7 @@ export const CATEGORY_SORTS: { order: SortOrder; label: string }[] = [
   { order: 'category_identity', label: 'אופי' },
   { order: 'category_region', label: 'אזור' },
   { order: 'category_nameStructure', label: 'שם' },
+  { order: 'category_percent100', label: '100%' },
 ];
 
 export const MAX_MANUAL_BACKUP_SLOTS = 5;

@@ -1,6 +1,6 @@
 import { Station } from '../types/station';
 
-export type CategoryType = 'style' | 'identity' | 'region' | 'nameStructure';
+export type CategoryType = 'style' | 'identity' | 'region' | 'nameStructure' | 'percent100';
 
 const checkKeywords = (station: Station, keywords: string[]): boolean => {
     const name = station.name.toLowerCase();
@@ -41,12 +41,22 @@ const getNameStructureCategory = (station: Station): string => {
     return 'אחר';
 };
 
+export const is100PercentStation = (station: Station): boolean => {
+    const name = (station.name || '').toLowerCase();
+    if (name.includes('100%')) return true;
+    if (Array.isArray(station.aliases) && station.aliases.some(alias => alias.toLowerCase().includes('100%'))) {
+        return true;
+    }
+    return false;
+};
+
 export const getCategory = (station: Station, type: CategoryType): string => {
     switch (type) {
         case 'style': return getStyleCategory(station);
         case 'identity': return getIdentityCategory(station);
         case 'region': return getRegionCategory(station);
         case 'nameStructure': return getNameStructureCategory(station);
+        case 'percent100': return is100PercentStation(station) ? '100%' : 'אחר';
         default: return 'אחר';
     }
 };

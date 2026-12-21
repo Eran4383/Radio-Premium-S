@@ -24,6 +24,7 @@ import {
   MAX_MANUAL_BACKUP_SLOTS,
   SettingsBackupSlot,
   SettingsBackupSnapshot,
+  StationFilter,
 } from '../types/settings';
 import { defaultSettings } from '../store/initialSettings';
 import { Station, StationAdminMeta } from '../types/station';
@@ -521,6 +522,7 @@ export const normalizeSettings = (raw: any): AllSettings => {
     deviceProfiles: normalizedProfiles,
     customAvatarUrl: typeof raw.customAvatarUrl === 'string' ? raw.customAvatarUrl : null,
     customDisplayName: typeof raw.customDisplayName === 'string' && raw.customDisplayName.trim() ? raw.customDisplayName.trim() : null,
+    filter: raw.filter === StationFilter.Favorites || raw.filter === StationFilter.All ? raw.filter : defaultSettings.filter,
     backups: normalizeBackups(raw.backups),
   };
 };
