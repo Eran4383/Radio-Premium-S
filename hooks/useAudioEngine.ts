@@ -236,8 +236,8 @@ export const useAudioEngine = ({
     safeSetHandler('play', onPlay);
     safeSetHandler('pause', onPause);
     safeSetHandler('stop', onPause);
-    safeSetHandler('nexttrack', onNext);
-    safeSetHandler('previoustrack', onPrev);
+    safeSetHandler('nexttrack', onPrev);
+    safeSetHandler('previoustrack', onNext);
 
     const syncPlaybackState = () => {
       try {
