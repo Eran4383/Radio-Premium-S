@@ -14,6 +14,8 @@ import {
   DeviceScopedSettings,
   SettingsEditScope,
 } from '../types';
+import { SettingsBackupSlot } from '../types/settings';
+import { MergeModalState, SyncStatus } from '../hooks/useSettings';
 import Player from './Player';
 import StationList from './StationList';
 import SettingsPanel from './SettingsPanel';
@@ -45,6 +47,12 @@ interface MainLayoutProps {
   editScope: SettingsEditScope;
   onEditScopeChange: (scope: SettingsEditScope) => void;
   activeDeviceId: string | null;
+  syncStatus: SyncStatus;
+  backups: SettingsBackupSlot[];
+  onSaveBackup: (slotIndex: number, customName?: string) => void;
+  onRenameBackup: (slotIndex: number, newName: string) => void;
+  onDeleteBackup: (slotIndex: number) => void;
+  onRestoreBackup: (slotId: string) => { ok: boolean; favoritesCount?: number };
   setAllSettings: React.Dispatch<React.SetStateAction<AllSettings>>;
   onUpdateScopedSettings: (partial: Partial<DeviceScopedSettings>) => void;
   onResetOverrideKey: (key: DeviceScopedSettingKey) => void;
@@ -94,7 +102,7 @@ interface MainLayoutProps {
   openActionMenu: (title: string) => void;
 
   // Modals
-  mergeModal: { isOpen: boolean; onMerge: () => void; onDiscardLocal: () => void };
+  mergeModal: MergeModalState;
   deviceRecoveryModal: { isOpen: boolean; candidates: { profile: DeviceProfile; score: number }[]; suggestedName: string; detectedLabel?: string };
   onConfirmRecoveryProfile: (profileId: string) => void;
   onCreateNewRecoveryProfile: (name: string) => void;
@@ -135,6 +143,7 @@ const MainLayout: React.FC<MainLayoutProps> = (props) => {
   const {
     user, isAdmin, onLogin, onLogout, isAdminPanelOpen, setIsAdminPanelOpen,
     allSettings, editingSettings, editingEffectiveDevice, overriddenKeys, editScope, onEditScopeChange, activeDeviceId,
+    syncStatus, backups, onSaveBackup, onRenameBackup, onDeleteBackup, onRestoreBackup,
     setAllSettings, onUpdateScopedSettings, onResetOverrideKey, onResetAllOverrides, onRenameDevice, onDeleteDevice, onSwitchActiveDevice,
     isSettingsOpen, setIsSettingsOpen, handleToggleSettingsSection,
     handleManualUpdateCheck, updateStatus, isRebinding, setIsRebinding,
@@ -193,6 +202,13 @@ const MainLayout: React.FC<MainLayoutProps> = (props) => {
           onEditScopeChange({ kind: 'device', deviceId });
           setIsSettingsOpen(true);
         }}
+        favoritesCount={allSettings.favorites.length}
+        backups={backups}
+        syncStatus={syncStatus}
+        onSaveBackup={onSaveBackup}
+        onRenameBackup={onRenameBackup}
+        onDeleteBackup={onDeleteBackup}
+        onRestoreBackup={onRestoreBackup}
       />
       <ConfirmRemoveModal 
         isOpen={!!pendingRemoval}

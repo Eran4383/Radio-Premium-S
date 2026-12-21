@@ -38,6 +38,14 @@ export default function App() {
     renameDeviceProfile,
     deleteDeviceProfile,
     switchActiveDeviceProfile,
+    syncStatus,
+    addFavorite,
+    removeFavorite,
+    backups,
+    saveBackupToSlot,
+    renameBackupSlot,
+    deleteBackupSlot,
+    restoreBackupSlot,
   } = useSettings(user, isAuthReady, detectedDevice);
 
   // Resolve effective settings for this active browser/device (3-layer inheritance cascade)
@@ -92,7 +100,13 @@ export default function App() {
   const { stations, stationsStatus, error, handleAdminUpdate } = useStations();
 
   const isFavorite = useCallback((uuid: string) => activeSettings.favorites.includes(uuid), [activeSettings.favorites]);
-  const { pendingRemoval, toggleFavorite, confirmRemoval, cancelRemoval } = useFavorites(stations, activeSettings, setAllSettings);
+  const { pendingRemoval, toggleFavorite, confirmRemoval, cancelRemoval } = useFavorites(
+    stations,
+    activeSettings,
+    setAllSettings,
+    addFavorite,
+    removeFavorite
+  );
 
   const { displayedStations, currentSortOrder, setSortOrder, handleReorder } = useStationsLogic(stations, activeSettings, setAllSettings, isFavorite);
 
@@ -217,6 +231,12 @@ export default function App() {
       editScope={editScope}
       onEditScopeChange={setEditScope}
       activeDeviceId={activeDeviceId}
+      syncStatus={syncStatus}
+      backups={backups}
+      onSaveBackup={saveBackupToSlot}
+      onRenameBackup={renameBackupSlot}
+      onDeleteBackup={deleteBackupSlot}
+      onRestoreBackup={restoreBackupSlot}
       setAllSettings={setAllSettings}
       onUpdateScopedSettings={handleUpdateCurrentEditScope}
       onResetOverrideKey={handleResetEditScopeKey}

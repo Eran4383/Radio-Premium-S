@@ -1,24 +1,37 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   AllSettings,
+  BackupSlotSource,
   DETECTED_DEVICE_LABELS,
   DetectedDeviceType,
   DeviceProfile,
   DeviceScopedSettingKey,
   DeviceScopedSettings,
+  MAX_MANUAL_BACKUP_SLOTS,
+  SettingsBackupSlot,
   SettingsEditScope,
   SettingsSections,
 } from '../types/settings';
 import { User } from '../types/user';
 import {
   saveUserSettings,
-  getUserSettings,
+  saveUserSettingsPatch,
+  addFavoriteInCloud,
+  removeFavoriteInCloud,
+  getUserSettingsResult,
+  subscribeToUserSettings,
   settingsHaveConflict,
   normalizeSettings,
+  buildBackupSnapshot,
+  mergeFavoritesLists,
 } from '../services/settingsService';
 import {
   loadSettingsFromLocalStorage,
   saveSettingsToLocalStorage,
+  saveUserSettingsCache,
+  loadUserSettingsCache,
+  hasUserSyncedBefore,
+  setUserSyncedBefore,
 } from '../services/storageService';
 import {
   applyScopedUpdate,
@@ -37,12 +50,78 @@ import {
   resetDeviceOverrideKey,
 } from '../services/deviceProfileService';
 
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline-readonly' | 'permission-denied';
+
+export interface MergeModalState {
+  isOpen: boolean;
+  cloudFavoritesCount: number;
+  localFavoritesCount: number;
+  onMergeBoth: () => void;
+  onDiscardLocal: () => void;
+  onReplaceCloudWithLocal: () => void;
+}
+
 export interface DeviceRecoveryModalState {
   isOpen: boolean;
   candidates: { profile: DeviceProfile; score: number }[];
   suggestedName: string;
   detectedLabel: string;
 }
+
+const createSafetyBackupSlot = (
+  settings: AllSettings,
+  source: Exclude<BackupSlotSource, 'manual'>,
+  name: string,
+  deviceName?: string
+): SettingsBackupSlot => {
+  const snapshot = buildBackupSnapshot(settings);
+  return {
+    id: `bkp_safety_${Date.now()}`,
+    slotIndex: -1,
+    name,
+    createdAt: Date.now(),
+    favoritesCount: snapshot.favorites.length,
+    deviceName,
+    source,
+    snapshot,
+  };
+};
+
+const upsertSafetyBackup = (
+  backups: SettingsBackupSlot[] | undefined,
+  safetySlot: SettingsBackupSlot
+): SettingsBackupSlot[] => {
+  const manualOnly = (Array.isArray(backups) ? backups : []).filter((b) => b.slotIndex !== -1);
+  return [safetySlot, ...manualOnly];
+};
+
+const mergeBackupsOnSync = (
+  cloudBackups: SettingsBackupSlot[] | undefined,
+  localBackups: SettingsBackupSlot[] | undefined
+): SettingsBackupSlot[] => {
+  const base = Array.isArray(cloudBackups) ? [...cloudBackups] : [];
+  const usedSlots = new Set(base.map((b) => b.slotIndex));
+  for (const item of Array.isArray(localBackups) ? localBackups : []) {
+    if (!usedSlots.has(item.slotIndex)) {
+      base.push(item);
+      usedSlots.add(item.slotIndex);
+    }
+  }
+  return base;
+};
+
+const cloneSettings = (settings: AllSettings): AllSettings => {
+  return normalizeSettings(JSON.parse(JSON.stringify(settings)));
+};
+
+const EMPTY_MERGE_MODAL: MergeModalState = {
+  isOpen: false,
+  cloudFavoritesCount: 0,
+  localFavoritesCount: 0,
+  onMergeBoth: () => {},
+  onDiscardLocal: () => {},
+  onReplaceCloudWithLocal: () => {},
+};
 
 export const useSettings = (
   user: User | null,
@@ -53,12 +132,9 @@ export const useSettings = (
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(() => getStoredDeviceIdSync());
   const [isCloudSyncing, setIsCloudSyncing] = useState(false);
   const [isInitialSyncDone, setIsInitialSyncDone] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'downloading' | 'found' | 'not-found' | 'error'>('idle');
-  const [mergeModal, setMergeModal] = useState({
-    isOpen: false,
-    onMerge: () => {},
-    onDiscardLocal: () => {},
-  });
+  const [mergeModal, setMergeModal] = useState<MergeModalState>(EMPTY_MERGE_MODAL);
   const [deviceRecoveryModal, setDeviceRecoveryModal] = useState<DeviceRecoveryModalState>({
     isOpen: false,
     candidates: [],
@@ -67,128 +143,265 @@ export const useSettings = (
   });
 
   const settingsRef = useRef(allSettings);
-  const lastSyncedSettingsJsonRef = useRef<string | null>(null);
+  const lastSyncedSettingsRef = useRef<AllSettings | null>(null);
   const isCloudWriteBlockedRef = useRef(false);
   const recoveryPromptedForUidRef = useRef<string | null>(null);
   const isResolvingIdentityRef = useRef(false);
+  const prevUidRef = useRef<string | null>(null);
+  const syncAttemptIdRef = useRef(0);
 
   useEffect(() => {
     settingsRef.current = allSettings;
   }, [allSettings]);
 
-  // Reset sync state when user logs out
+  // Reset sync state cleanly when user logs out or switches accounts
   useEffect(() => {
-    if (!user) {
+    const currentUid = user?.uid ?? null;
+    if (prevUidRef.current && prevUidRef.current !== currentUid) {
+      syncAttemptIdRef.current += 1;
       setIsInitialSyncDone(false);
       setIsCloudSyncing(false);
-      lastSyncedSettingsJsonRef.current = null;
+      setSyncStatus('idle');
+      lastSyncedSettingsRef.current = null;
       isCloudWriteBlockedRef.current = false;
       recoveryPromptedForUidRef.current = null;
+      setMergeModal(EMPTY_MERGE_MODAL);
       setDeviceRecoveryModal({ isOpen: false, candidates: [], suggestedName: '', detectedLabel: '' });
-    }
-  }, [user]);
-
-  // Cloud Sync Logic
-  useEffect(() => {
-    if (!isAuthReady) return;
-
-    const syncSettings = async () => {
-      if (user) {
-        if (isInitialSyncDone) return;
-
-        setIsCloudSyncing(true);
-        console.log(`[Sync] Starting sync for user: ${user.email} (${user.uid})`);
-
-        const hasSyncedBefore = localStorage.getItem('radio-has-synced-with-account') === 'true';
-        const rawCloudSettings = await getUserSettings(user.uid);
-
-        if (!rawCloudSettings) {
-          const initialAccountSettings = normalizeSettings(loadSettingsFromLocalStorage());
-          console.log('[Sync] No cloud settings found, using local settings.');
-          lastSyncedSettingsJsonRef.current = JSON.stringify(initialAccountSettings);
-          setAllSettings(initialAccountSettings);
-
-          if (!isCloudWriteBlockedRef.current) {
-            const res = await saveUserSettings(user.uid, initialAccountSettings);
-            if (!res.success && res.permissionDenied) {
-              isCloudWriteBlockedRef.current = true;
-              saveSettingsToLocalStorage(initialAccountSettings);
-              console.warn('[Sync] Firestore write permission denied. Settings will be saved locally.');
-            }
-          }
-
-          localStorage.setItem('radio-has-synced-with-account', 'true');
-          setIsInitialSyncDone(true);
-          setIsCloudSyncing(false);
-          return;
-        }
-
-        const cloudSettings = normalizeSettings(rawCloudSettings);
-
-        if (hasSyncedBefore) {
-          console.log('[Sync] Loading settings from cloud, skipping conflict check.');
-          lastSyncedSettingsJsonRef.current = JSON.stringify(cloudSettings);
-          setAllSettings(cloudSettings);
-          localStorage.setItem('radio-has-synced-with-account', 'true');
-          setIsInitialSyncDone(true);
-          setIsCloudSyncing(false);
-        } else {
-          const localSettings = settingsRef.current;
-          console.log('[Sync] Comparing settings for conflict...');
-
-          if (settingsHaveConflict(localSettings, cloudSettings)) {
-            console.log('[Sync] Conflict detected. Opening merge modal.');
-            setMergeModal({
-              isOpen: true,
-              onMerge: async () => {
-                console.log('[Sync] User chose to merge/keep local settings.');
-                const mergedSettings: AllSettings = {
-                  ...localSettings,
-                  deviceProfiles: {
-                    ...cloudSettings.deviceProfiles,
-                    ...localSettings.deviceProfiles,
-                  },
-                };
-                lastSyncedSettingsJsonRef.current = JSON.stringify(mergedSettings);
-                setAllSettings(mergedSettings);
-                const res = await saveUserSettings(user.uid, mergedSettings);
-                if (!res.success && res.permissionDenied) {
-                  isCloudWriteBlockedRef.current = true;
-                  saveSettingsToLocalStorage(mergedSettings);
-                  console.warn('[Sync] Firestore write permission denied. Settings will be saved locally.');
-                }
-                localStorage.setItem('radio-has-synced-with-account', 'true');
-                setMergeModal(prev => ({ ...prev, isOpen: false }));
-                setIsInitialSyncDone(true);
-                setIsCloudSyncing(false);
-              },
-              onDiscardLocal: () => {
-                console.log('[Sync] User chose to discard local settings and use cloud.');
-                lastSyncedSettingsJsonRef.current = JSON.stringify(cloudSettings);
-                setAllSettings(cloudSettings);
-                localStorage.setItem('radio-has-synced-with-account', 'true');
-                setMergeModal(prev => ({ ...prev, isOpen: false }));
-                setIsInitialSyncDone(true);
-                setIsCloudSyncing(false);
-              },
-            });
-          } else {
-            console.log('[Sync] No conflicts found. Using cloud settings.');
-            lastSyncedSettingsJsonRef.current = JSON.stringify(cloudSettings);
-            setAllSettings(cloudSettings);
-            localStorage.setItem('radio-has-synced-with-account', 'true');
-            setIsInitialSyncDone(true);
-            setIsCloudSyncing(false);
-          }
-        }
-      } else {
-        localStorage.removeItem('radio-has-synced-with-account');
+      if (!currentUid) {
         setAllSettings(loadSettingsFromLocalStorage());
       }
+    }
+    prevUidRef.current = currentUid;
+  }, [user]);
+
+  // Retry initial sync automatically when connectivity returns from offline-readonly mode
+  useEffect(() => {
+    if (!user || syncStatus !== 'offline-readonly') return;
+    const handleOnline = () => {
+      isCloudWriteBlockedRef.current = false;
+      setIsInitialSyncDone(false);
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [user, syncStatus]);
+
+  // Cloud Initial Sync Logic
+  useEffect(() => {
+    if (!isAuthReady) return;
+    if (!user) {
+      setSyncStatus('idle');
+      return;
+    }
+    if (isInitialSyncDone) return;
+
+    const attemptId = ++syncAttemptIdRef.current;
+
+    const syncSettings = async () => {
+      setIsCloudSyncing(true);
+      setSyncStatus('syncing');
+
+      const result = await getUserSettingsResult(user.uid);
+      if (attemptId !== syncAttemptIdRef.current) return;
+
+      // 1) Network or permission error: NEVER overwrite cloud data!
+      if (result.status === 'error') {
+        isCloudWriteBlockedRef.current = true;
+        setSyncStatus(result.permissionDenied ? 'permission-denied' : 'offline-readonly');
+        const cached = loadUserSettingsCache(user.uid);
+        if (cached) {
+          const normalizedCache = normalizeSettings(cached);
+          setAllSettings(normalizedCache);
+          lastSyncedSettingsRef.current = normalizedCache;
+        }
+        setIsInitialSyncDone(true);
+        setIsCloudSyncing(false);
+        return;
+      }
+
+      // 2) Brand-new account document (confirmed does not exist in Firestore)
+      if (result.status === 'not-found') {
+        const cached = loadUserSettingsCache(user.uid);
+        const initialAccountSettings = normalizeSettings(cached || loadSettingsFromLocalStorage());
+        lastSyncedSettingsRef.current = initialAccountSettings;
+        setAllSettings(initialAccountSettings);
+        saveUserSettingsCache(user.uid, initialAccountSettings);
+
+        const saveRes = await saveUserSettings(user.uid, initialAccountSettings);
+        if (attemptId !== syncAttemptIdRef.current) return;
+
+        if (!saveRes.success) {
+          if (saveRes.permissionDenied) {
+            isCloudWriteBlockedRef.current = true;
+            setSyncStatus('permission-denied');
+          } else {
+            isCloudWriteBlockedRef.current = true;
+            setSyncStatus('offline-readonly');
+          }
+        } else {
+          isCloudWriteBlockedRef.current = false;
+          setSyncStatus('synced');
+          setUserSyncedBefore(user.uid, true);
+        }
+
+        setIsInitialSyncDone(true);
+        setIsCloudSyncing(false);
+        return;
+      }
+
+      // 3) Existing cloud document found
+      const cloudSettings = normalizeSettings(result.data);
+      saveUserSettingsCache(user.uid, cloudSettings);
+
+      const syncedBefore = hasUserSyncedBefore(user.uid);
+      const localSettings = normalizeSettings(settingsRef.current);
+
+      if (syncedBefore) {
+        isCloudWriteBlockedRef.current = false;
+        lastSyncedSettingsRef.current = cloudSettings;
+        setAllSettings(cloudSettings);
+        setSyncStatus('synced');
+        setIsInitialSyncDone(true);
+        setIsCloudSyncing(false);
+        return;
+      }
+
+      // On first sign-in on this browser: if local has no favorites while cloud has favorites,
+      // adopt cloud directly so a fresh browser can never wipe an account's favorites.
+      const localHasFavorites = (localSettings.favorites?.length || 0) > 0;
+      const cloudHasFavorites = (cloudSettings.favorites?.length || 0) > 0;
+      const hasConflict =
+        settingsHaveConflict(localSettings, cloudSettings) &&
+        (localHasFavorites || !cloudHasFavorites);
+
+      if (!hasConflict) {
+        isCloudWriteBlockedRef.current = false;
+        lastSyncedSettingsRef.current = cloudSettings;
+        setAllSettings(cloudSettings);
+        saveUserSettingsCache(user.uid, cloudSettings);
+        setUserSyncedBefore(user.uid, true);
+        setSyncStatus('synced');
+        setIsInitialSyncDone(true);
+        setIsCloudSyncing(false);
+        return;
+      }
+
+      // Real conflict with local favorites present: let user choose explicitly
+      setMergeModal({
+        isOpen: true,
+        cloudFavoritesCount: cloudSettings.favorites.length,
+        localFavoritesCount: localSettings.favorites.length,
+        onMergeBoth: async () => {
+          const mergedFavorites = mergeFavoritesLists(cloudSettings.favorites, localSettings.favorites);
+          const mergedSettings: AllSettings = {
+            ...cloudSettings,
+            favorites: mergedFavorites,
+            customOrder: cloudSettings.customOrder.length > 0 ? cloudSettings.customOrder : localSettings.customOrder,
+            deviceProfiles: {
+              ...cloudSettings.deviceProfiles,
+              ...localSettings.deviceProfiles,
+            },
+            backups: mergeBackupsOnSync(cloudSettings.backups, localSettings.backups),
+          };
+          lastSyncedSettingsRef.current = mergedSettings;
+          setAllSettings(mergedSettings);
+          saveUserSettingsCache(user.uid, mergedSettings);
+          const res = await saveUserSettings(user.uid, mergedSettings);
+          if (!res.success) {
+            isCloudWriteBlockedRef.current = true;
+            setSyncStatus(res.permissionDenied ? 'permission-denied' : 'offline-readonly');
+          } else {
+            isCloudWriteBlockedRef.current = false;
+            setSyncStatus('synced');
+            setUserSyncedBefore(user.uid, true);
+          }
+          setMergeModal(EMPTY_MERGE_MODAL);
+          setIsInitialSyncDone(true);
+          setIsCloudSyncing(false);
+        },
+        onDiscardLocal: () => {
+          isCloudWriteBlockedRef.current = false;
+          lastSyncedSettingsRef.current = cloudSettings;
+          setAllSettings(cloudSettings);
+          saveUserSettingsCache(user.uid, cloudSettings);
+          setUserSyncedBefore(user.uid, true);
+          setSyncStatus('synced');
+          setMergeModal(EMPTY_MERGE_MODAL);
+          setIsInitialSyncDone(true);
+          setIsCloudSyncing(false);
+        },
+        onReplaceCloudWithLocal: async () => {
+          // Always preserve the previous cloud state in the automatic safety slot before replacing
+          const safetySlot = createSafetyBackupSlot(
+            cloudSettings,
+            'auto-guard',
+            'לפני החלפה מהמכשיר'
+          );
+          const nextSettings: AllSettings = {
+            ...localSettings,
+            deviceProfiles: {
+              ...cloudSettings.deviceProfiles,
+              ...localSettings.deviceProfiles,
+            },
+            backups: upsertSafetyBackup(
+              mergeBackupsOnSync(cloudSettings.backups, localSettings.backups),
+              safetySlot
+            ),
+          };
+          lastSyncedSettingsRef.current = nextSettings;
+          setAllSettings(nextSettings);
+          saveUserSettingsCache(user.uid, nextSettings);
+          const res = await saveUserSettings(user.uid, nextSettings);
+          if (!res.success) {
+            isCloudWriteBlockedRef.current = true;
+            setSyncStatus(res.permissionDenied ? 'permission-denied' : 'offline-readonly');
+          } else {
+            isCloudWriteBlockedRef.current = false;
+            setSyncStatus('synced');
+            setUserSyncedBefore(user.uid, true);
+          }
+          setMergeModal(EMPTY_MERGE_MODAL);
+          setIsInitialSyncDone(true);
+          setIsCloudSyncing(false);
+        },
+      });
     };
 
     syncSettings();
   }, [user, isAuthReady, isInitialSyncDone]);
+
+  // Real-time Firestore listener so multiple open devices stay in sync
+  useEffect(() => {
+    if (!user || !isInitialSyncDone || isCloudSyncing || mergeModal.isOpen || isCloudWriteBlockedRef.current) {
+      return;
+    }
+
+    const unsubscribe = subscribeToUserSettings(
+      user.uid,
+      (rawRemote) => {
+        const remoteSettings = normalizeSettings(rawRemote);
+        const remoteJson = JSON.stringify(remoteSettings);
+        const currentJson = JSON.stringify(settingsRef.current);
+
+        lastSyncedSettingsRef.current = remoteSettings;
+        saveUserSettingsCache(user.uid, remoteSettings);
+        setSyncStatus('synced');
+
+        if (remoteJson !== currentJson) {
+          setAllSettings(remoteSettings);
+        }
+      },
+      (permissionDenied) => {
+        if (permissionDenied) {
+          isCloudWriteBlockedRef.current = true;
+          setSyncStatus('permission-denied');
+        } else {
+          setSyncStatus('offline-readonly');
+        }
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user, isInitialSyncDone, isCloudSyncing, mergeModal.isOpen]);
 
   // Persistent Device Identity Resolution & Post-Reset Recovery
   useEffect(() => {
@@ -380,36 +593,202 @@ export const useSettings = (
     setDeviceRecoveryModal({ isOpen: false, candidates: [], suggestedName: '', detectedLabel: '' });
   }, [detectedDevice]);
 
-  // Persistence
+  // Persistence: diffed field-level patch writes to Firestore + always-fresh per-uid local mirror
   useEffect(() => {
     if (!user) {
       saveSettingsToLocalStorage(allSettings);
       return;
     }
 
-    if (isInitialSyncDone && !isCloudSyncing) {
-      const serialized = JSON.stringify(allSettings);
-      if (serialized === lastSyncedSettingsJsonRef.current) {
-        return;
-      }
-      lastSyncedSettingsJsonRef.current = serialized;
+    if (!isInitialSyncDone || isCloudSyncing || mergeModal.isOpen) {
+      return;
+    }
 
-      if (isCloudWriteBlockedRef.current) {
-        saveSettingsToLocalStorage(allSettings);
-        return;
-      }
+    saveUserSettingsCache(user.uid, allSettings);
 
-      saveUserSettings(user.uid, allSettings).then((res) => {
+    if (isCloudWriteBlockedRef.current) {
+      return;
+    }
+
+    const prevSynced = lastSyncedSettingsRef.current;
+    if (prevSynced && JSON.stringify(allSettings) === JSON.stringify(prevSynced)) {
+      return;
+    }
+
+    const snapshotToCommit = cloneSettings(allSettings);
+    lastSyncedSettingsRef.current = snapshotToCommit;
+
+    saveUserSettingsPatch(user.uid, prevSynced, snapshotToCommit).then((res) => {
+      if (!res.success) {
+        if (res.permissionDenied) {
+          isCloudWriteBlockedRef.current = true;
+          setSyncStatus('permission-denied');
+        } else {
+          setSyncStatus('offline-readonly');
+        }
+      } else {
+        setSyncStatus('synced');
+      }
+    });
+  }, [allSettings, user, isCloudSyncing, isInitialSyncDone, mergeModal.isOpen]);
+
+  // Atomic favorite operations (arrayUnion / arrayRemove) so concurrent devices cannot clobber each other
+  const addFavorite = useCallback((uuid: string) => {
+    if (!uuid) return;
+    setAllSettings((prev) => {
+      if (prev.favorites.includes(uuid)) return prev;
+      const nextFavs = [...prev.favorites, uuid];
+      if (lastSyncedSettingsRef.current && user && isInitialSyncDone && !isCloudWriteBlockedRef.current) {
+        lastSyncedSettingsRef.current = {
+          ...lastSyncedSettingsRef.current,
+          favorites: nextFavs,
+        };
+      }
+      return { ...prev, favorites: nextFavs };
+    });
+
+    if (user && isInitialSyncDone && !isCloudWriteBlockedRef.current) {
+      addFavoriteInCloud(user.uid, uuid).then((res) => {
         if (!res.success) {
-          saveSettingsToLocalStorage(allSettings);
-          if (res.permissionDenied && !isCloudWriteBlockedRef.current) {
+          if (res.permissionDenied) {
             isCloudWriteBlockedRef.current = true;
-            console.warn('[Sync] Firestore write permission denied. Falling back to local storage for this session.');
+            setSyncStatus('permission-denied');
+          } else {
+            setSyncStatus('offline-readonly');
           }
+        } else {
+          setSyncStatus('synced');
         }
       });
     }
-  }, [allSettings, user, isCloudSyncing, isInitialSyncDone]);
+  }, [user, isInitialSyncDone]);
+
+  const removeFavorite = useCallback((uuid: string) => {
+    if (!uuid) return;
+    setAllSettings((prev) => {
+      if (!prev.favorites.includes(uuid)) return prev;
+      const nextFavs = prev.favorites.filter((id) => id !== uuid);
+      if (lastSyncedSettingsRef.current && user && isInitialSyncDone && !isCloudWriteBlockedRef.current) {
+        lastSyncedSettingsRef.current = {
+          ...lastSyncedSettingsRef.current,
+          favorites: nextFavs,
+        };
+      }
+      return { ...prev, favorites: nextFavs };
+    });
+
+    if (user && isInitialSyncDone && !isCloudWriteBlockedRef.current) {
+      removeFavoriteInCloud(user.uid, uuid).then((res) => {
+        if (!res.success) {
+          if (res.permissionDenied) {
+            isCloudWriteBlockedRef.current = true;
+            setSyncStatus('permission-denied');
+          } else {
+            setSyncStatus('offline-readonly');
+          }
+        } else {
+          setSyncStatus('synced');
+        }
+      });
+    }
+  }, [user, isInitialSyncDone]);
+
+  // 5-Slot Manual Backup & Restore System (+ automatic safety slot -1)
+  const saveBackupToSlot = useCallback((slotIndex: number, customName?: string) => {
+    if (slotIndex < 0 || slotIndex >= MAX_MANUAL_BACKUP_SLOTS) return;
+    setAllSettings((prev) => {
+      const existingList = Array.isArray(prev.backups) ? prev.backups : [];
+      const existingSlot = existingList.find((b) => b.slotIndex === slotIndex);
+      const snapshot = buildBackupSnapshot(prev);
+      const activeDeviceName = activeDeviceId ? prev.deviceProfiles?.[activeDeviceId]?.name : undefined;
+      const resolvedName =
+        customName?.trim() ||
+        existingSlot?.name ||
+        `גיבוי ${slotIndex + 1}`;
+      const newSlot: SettingsBackupSlot = {
+        id: `bkp_${slotIndex}_${Date.now()}`,
+        slotIndex,
+        name: resolvedName,
+        createdAt: Date.now(),
+        favoritesCount: snapshot.favorites.length,
+        deviceName: activeDeviceName,
+        source: 'manual',
+        snapshot,
+      };
+      const others = existingList.filter((b) => b.slotIndex !== slotIndex);
+      return {
+        ...prev,
+        backups: [...others, newSlot],
+      };
+    });
+  }, [activeDeviceId]);
+
+  const renameBackupSlot = useCallback((slotIndex: number, newName: string) => {
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+    setAllSettings((prev) => {
+      const existingList = Array.isArray(prev.backups) ? prev.backups : [];
+      const hasSlot = existingList.some((b) => b.slotIndex === slotIndex);
+      if (!hasSlot) return prev;
+      return {
+        ...prev,
+        backups: existingList.map((b) =>
+          b.slotIndex === slotIndex ? { ...b, name: trimmed } : b
+        ),
+      };
+    });
+  }, []);
+
+  const deleteBackupSlot = useCallback((slotIndex: number) => {
+    setAllSettings((prev) => {
+      const existingList = Array.isArray(prev.backups) ? prev.backups : [];
+      if (!existingList.some((b) => b.slotIndex === slotIndex)) return prev;
+      return {
+        ...prev,
+        backups: existingList.filter((b) => b.slotIndex !== slotIndex),
+      };
+    });
+  }, []);
+
+  const restoreBackupSlot = useCallback((slotId: string): { ok: boolean; favoritesCount?: number } => {
+    const current = settingsRef.current;
+    const existingList = Array.isArray(current.backups) ? current.backups : [];
+    const target = existingList.find((b) => b.id === slotId);
+    if (!target) return { ok: false };
+
+    setAllSettings((prev) => {
+      const prevBackups = Array.isArray(prev.backups) ? prev.backups : [];
+      const activeDeviceName = activeDeviceId ? prev.deviceProfiles?.[activeDeviceId]?.name : undefined;
+      const safetySlot = createSafetyBackupSlot(
+        prev,
+        'pre-restore',
+        'לפני השחזור האחרון',
+        activeDeviceName
+      );
+      const nextBackups = upsertSafetyBackup(prevBackups, safetySlot);
+      const snap = target.snapshot;
+
+      return normalizeSettings({
+        ...prev,
+        favorites: [...snap.favorites],
+        customOrder: [...snap.customOrder],
+        sortOrderAll: snap.sortOrderAll,
+        sortOrderFavorites: snap.sortOrderFavorites,
+        theme: snap.theme,
+        keyMap: { ...snap.keyMap },
+        deviceTypeDefaults: {
+          mobile: { ...(snap.deviceTypeDefaults?.mobile || {}) },
+          tablet: { ...(snap.deviceTypeDefaults?.tablet || {}) },
+          desktop: { ...(snap.deviceTypeDefaults?.desktop || {}) },
+        },
+        deviceProfiles: snap.deviceProfiles ? { ...snap.deviceProfiles } : {},
+        customDisplayName: snap.customDisplayName ?? prev.customDisplayName ?? null,
+        backups: nextBackups,
+      });
+    });
+
+    return { ok: true, favoritesCount: target.snapshot.favorites.length };
+  }, [activeDeviceId]);
 
   const updateSettings = (updater: (prev: AllSettings) => AllSettings) => {
     setAllSettings(updater);
@@ -502,6 +881,7 @@ export const useSettings = (
     updateSettings,
     activeDeviceId,
     isCloudSyncing,
+    syncStatus,
     mergeModal,
     setMergeModal,
     deviceRecoveryModal,
@@ -516,5 +896,12 @@ export const useSettings = (
     handleToggleSettingsSection,
     updateStatus,
     handleManualUpdateCheck,
+    addFavorite,
+    removeFavorite,
+    backups: allSettings.backups || [],
+    saveBackupToSlot,
+    renameBackupSlot,
+    deleteBackupSlot,
+    restoreBackupSlot,
   };
 };

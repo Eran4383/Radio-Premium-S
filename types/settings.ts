@@ -175,6 +175,34 @@ export const CATEGORY_SORTS: { order: SortOrder; label: string }[] = [
   { order: 'category_nameStructure', label: 'שם' },
 ];
 
+export const MAX_MANUAL_BACKUP_SLOTS = 5;
+
+export interface SettingsBackupSnapshot {
+    favorites: string[];
+    customOrder: string[];
+    sortOrderAll: SortOrder;
+    sortOrderFavorites: SortOrder;
+    theme: Theme;
+    keyMap: KeyMap;
+    deviceTypeDefaults: DeviceTypeDefaults;
+    deviceProfiles: Record<string, DeviceProfile>;
+    customDisplayName?: string | null;
+}
+
+export type BackupSlotSource = 'manual' | 'pre-restore' | 'auto-guard';
+
+export interface SettingsBackupSlot {
+    id: string;
+    /** 0..4 for manual user slots, -1 for the automatic safety slot */
+    slotIndex: number;
+    name: string;
+    createdAt: number;
+    favoritesCount: number;
+    deviceName?: string;
+    source: BackupSlotSource;
+    snapshot: SettingsBackupSnapshot;
+}
+
 export type AllSettings = {
     favorites: string[];
     customOrder: string[];
@@ -211,4 +239,5 @@ export type AllSettings = {
     deviceProfiles: Record<string, DeviceProfile>;
     customAvatarUrl?: string | null;
     customDisplayName?: string | null;
+    backups?: SettingsBackupSlot[];
 };
