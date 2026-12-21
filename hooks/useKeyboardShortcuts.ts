@@ -59,8 +59,8 @@ export const useKeyboardShortcuts = ({
               setAllSettings(s => ({...s, volume: preMuteVolume || 0.5}));
             }
             break;
-          case 'nextStation': handleNext(); break;
-          case 'prevStation': handlePrev(); break;
+          case 'nextStation': handlePrev(); break;
+          case 'prevStation': handleNext(); break;
           case 'toggleFullscreen':
             if (!document.fullscreenElement) {
               document.documentElement.requestFullscreen().catch(console.error);
