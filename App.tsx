@@ -108,7 +108,8 @@ export default function App() {
     removeFavorite
   );
 
-  const { displayedStations, currentSortOrder, setSortOrder, handleReorder } = useStationsLogic(stations, activeSettings, setAllSettings, isFavorite);
+  const [searchQuery, setSearchQuery] = useState('');
+  const { displayedStations, currentSortOrder, setSortOrder, handleReorder } = useStationsLogic(stations, activeSettings, setAllSettings, isFavorite, searchQuery);
 
   const { playerState, frequencyData, setFrequencyData, preMuteVolume, setPreMuteVolume, handleSelectStation, handlePlayPause, handlePlay, handlePause, handleNext, handlePrev, handlePlayerEvent } = usePlayer(displayedStations);
 
@@ -257,6 +258,7 @@ export default function App() {
       onCreateNewRecoveryProfile={createNewRecoveryProfile}
       pendingRemoval={pendingRemoval} confirmRemoval={confirmRemoval} cancelRemoval={cancelRemoval}
       currentSortOrder={currentSortOrder} setSortOrder={setSortOrder} handleCategorySortClick={handleCategorySortClick} categoryButtonLabel={categoryButtonLabel} currentCategoryIndex={currentCategoryIndex}
+      searchQuery={searchQuery} onSearchChange={setSearchQuery}
       handleTouchStart={handleTouchStart} handleTouchMove={handleTouchMove} handleTouchEnd={handleTouchEnd}
       isDimmed={isDimmed} isPreviewingDim={isPreviewingDim} isSliderPreviewing={isSliderPreviewing} wakeFromDim={wakeFromDim} toggleDimPreview={toggleDimPreview} stopDimPreview={stopDimPreview} startSliderPreview={startSliderPreview} endSliderPreview={endSliderPreview}
       detectedDevice={detectedDevice} effectiveDevice={effectiveDevice}

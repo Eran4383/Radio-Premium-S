@@ -7,7 +7,8 @@ export const useStationsLogic = (
   stations: Station[],
   allSettings: AllSettings,
   setAllSettings: React.Dispatch<React.SetStateAction<AllSettings>>,
-  isFavorite: (uuid: string) => boolean
+  isFavorite: (uuid: string) => boolean,
+  searchQuery: string = ''
 ) => {
   const currentSortOrder = useMemo(() => {
     return allSettings.filter === StationFilter.Favorites 
@@ -19,6 +20,19 @@ export const useStationsLogic = (
     let list = [...(allSettings.filter === StationFilter.Favorites 
       ? stations.filter(s => isFavorite(s.stationuuid))
       : stations)];
+
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+    if (normalizedQuery) {
+      list = list.filter((station) => {
+        const nameMatch = (station.name || '').toLowerCase().includes(normalizedQuery);
+        if (nameMatch) return true;
+        const aliasMatch = Array.isArray(station.aliases)
+          ? station.aliases.some((a) => a.toLowerCase().includes(normalizedQuery))
+          : false;
+        if (aliasMatch) return true;
+        return (station.tags || '').toLowerCase().includes(normalizedQuery);
+      });
+    }
     
     const customOrderMap = new Map(allSettings.customOrder.map((uuid, index) => [uuid, index]));
 
@@ -74,7 +88,7 @@ export const useStationsLogic = (
         break;
     }
     return list;
-  }, [stations, allSettings.filter, isFavorite, currentSortOrder, allSettings.customOrder]);
+  }, [stations, allSettings.filter, isFavorite, currentSortOrder, allSettings.customOrder, searchQuery]);
 
   const setSortOrder = useCallback((order: SortOrder) => {
     if (allSettings.filter === StationFilter.Favorites) {

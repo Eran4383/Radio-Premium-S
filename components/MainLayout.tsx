@@ -28,7 +28,7 @@ import DeviceRecoveryModal from './DeviceRecoveryModal';
 import ProfileAndDevicesModal from './ProfileAndDevicesModal';
 import ConfirmRemoveModal from './ConfirmRemoveModal';
 import DimOverlay from './DimOverlay';
-import { MenuIcon } from './Icons';
+import { MenuIcon, SearchIcon } from './Icons';
 
 interface MainLayoutProps {
   // Auth & Admin
@@ -116,6 +116,8 @@ interface MainLayoutProps {
   handleCategorySortClick: () => void;
   categoryButtonLabel: string;
   currentCategoryIndex: number;
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
 
   // Touch Handlers
   handleTouchStart: (e: React.TouchEvent) => void;
@@ -154,13 +156,36 @@ const MainLayout: React.FC<MainLayoutProps> = (props) => {
     actionMenuState, closeActionMenu, openActionMenu,
     mergeModal, deviceRecoveryModal, onConfirmRecoveryProfile, onCreateNewRecoveryProfile, pendingRemoval, confirmRemoval, cancelRemoval,
     currentSortOrder, setSortOrder, handleCategorySortClick, categoryButtonLabel, currentCategoryIndex,
+    searchQuery, onSearchChange,
     handleTouchStart, handleTouchMove, handleTouchEnd,
     isDimmed, isPreviewingDim, isSliderPreviewing, wakeFromDim, toggleDimPreview, stopDimPreview, startSliderPreview, endSliderPreview,
     detectedDevice, effectiveDevice
   } = props;
 
   const [isProfileModalOpen, setIsProfileModalOpen] = React.useState(false);
+  const [isSearchOpen, setIsSearchOpen] = React.useState(false);
+  const searchInputRef = React.useRef<HTMLInputElement>(null);
   const isOverlayPreviewing = isPreviewingDim || isSliderPreviewing;
+
+  React.useEffect(() => {
+    if (isSearchOpen) {
+      searchInputRef.current?.focus();
+    }
+  }, [isSearchOpen]);
+
+  const handleToggleSearch = () => {
+    if (isSearchOpen) {
+      setIsSearchOpen(false);
+      onSearchChange('');
+    } else {
+      setIsSearchOpen(true);
+    }
+  };
+
+  const handleCloseSearch = () => {
+    setIsSearchOpen(false);
+    onSearchChange('');
+  };
 
   return (
     <div className="min-h-screen bg-bg-primary text-text-primary flex flex-col overflow-x-clip">
@@ -243,13 +268,89 @@ const MainLayout: React.FC<MainLayoutProps> = (props) => {
                       <SortButton label="פופולריות" order="priority" currentOrder={currentSortOrder} setOrder={setSortOrder} />
                       <button onClick={() => setSortOrder(currentSortOrder === 'name_asc' ? 'name_desc' : 'name_asc')} className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${currentSortOrder.startsWith('name_') ? 'bg-accent text-white' : 'bg-gray-600 text-gray-300 hover:bg-gray-500'}`}>{currentSortOrder === 'name_desc' ? 'ת-א' : 'א-ת'}</button>
                       <button onClick={handleCategorySortClick} className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${currentCategoryIndex !== -1 ? 'bg-accent text-white' : 'bg-gray-600 text-gray-300 hover:bg-gray-500'}`}>{categoryButtonLabel}</button>
+                      <button
+                        type="button"
+                        onClick={handleToggleSearch}
+                        className={`p-1.5 rounded-full transition-colors flex items-center justify-center ${isSearchOpen || searchQuery.trim() ? 'bg-accent text-white' : 'bg-gray-600 text-gray-300 hover:bg-gray-500'}`}
+                        aria-label="חיפוש תחנה"
+                        aria-expanded={isSearchOpen}
+                        title="חיפוש תחנה"
+                      >
+                        <SearchIcon className="w-3.5 h-3.5" />
+                      </button>
                   </div>
               </div>
+              {isSearchOpen && (
+                <div className="max-w-md mx-auto mt-3 flex items-center gap-2 bg-bg-primary border border-gray-600/80 rounded-full px-3 py-1.5 shadow-sm focus-within:border-accent transition-colors">
+                  <SearchIcon className="w-4 h-4 text-text-secondary flex-shrink-0" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => onSearchChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        handleCloseSearch();
+                      }
+                    }}
+                    placeholder={allSettings.filter === StationFilter.Favorites ? 'חיפוש במועדפים...' : 'חיפוש תחנה...'}
+                    className="flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-secondary focus:outline-none min-w-0"
+                    aria-label="חיפוש תחנה"
+                  />
+                  {searchQuery.trim() && (
+                    <span className="text-[11px] text-text-secondary whitespace-nowrap">
+                      {displayedStations.length}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (searchQuery) {
+                        onSearchChange('');
+                        searchInputRef.current?.focus();
+                      } else {
+                        handleCloseSearch();
+                      }
+                    }}
+                    className="p-1 text-text-secondary hover:text-text-primary transition-colors text-xs leading-none"
+                    aria-label={searchQuery ? 'נקה חיפוש' : 'סגור חיפוש'}
+                    title={searchQuery ? 'נקה חיפוש' : 'סגור חיפוש'}
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
           </div>
         </div>
       </header>
       <main className="flex-grow pb-48 pixel-shift-target" onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
-        {stationsStatus === 'loading' ? ( <StationListSkeleton /> ) : stationsStatus === 'error' ? ( <p className="text-center text-red-400 p-4">{error}</p> ) : displayedStations.length > 0 ? ( <StationList stations={displayedStations} currentStation={playerState.station} onSelectStation={handleSelectStation} isFavorite={isFavorite} toggleFavorite={toggleFavorite} onReorder={handleReorder} isStreamActive={playerState.status === 'PLAYING'} isStatusIndicatorEnabled={allSettings.isStatusIndicatorEnabled} gridSize={allSettings.gridSize} sortOrder={currentSortOrder} deviceType={effectiveDevice} /> ) : ( <div className="text-center p-8 text-text-secondary"> <h2 className="text-xl font-semibold">{currentSortOrder === 'category_percent100' ? 'אין תחנות 100% בתצוגה זו' : allSettings.filter === StationFilter.Favorites ? 'אין תחנות במועדפים' : 'לא נמצאו תחנות'}</h2> <p>{currentSortOrder === 'category_percent100' ? (allSettings.filter === StationFilter.Favorites ? 'אין לך כרגע תחנות 100% במועדפים.' : 'נסה לרענן את העמוד כדי לטעון את תחנות 100%.') : allSettings.filter === StationFilter.Favorites ? 'אפשר להוסיף תחנות על ידי לחיצה על כפתור הכוכב.' : 'נסה לרענן את העמוד.'}</p> </div> )}
+        {stationsStatus === 'loading' ? (
+          <StationListSkeleton />
+        ) : stationsStatus === 'error' ? (
+          <p className="text-center text-red-400 p-4">{error}</p>
+        ) : displayedStations.length > 0 ? (
+          <StationList stations={displayedStations} currentStation={playerState.station} onSelectStation={handleSelectStation} isFavorite={isFavorite} toggleFavorite={toggleFavorite} onReorder={handleReorder} isStreamActive={playerState.status === 'PLAYING'} isStatusIndicatorEnabled={allSettings.isStatusIndicatorEnabled} gridSize={allSettings.gridSize} sortOrder={currentSortOrder} deviceType={effectiveDevice} />
+        ) : searchQuery.trim() ? (
+          <div className="text-center p-8 text-text-secondary space-y-3">
+            <h2 className="text-xl font-semibold">לא נמצאו תחנות עבור &quot;{searchQuery.trim()}&quot;</h2>
+            <p className="text-sm">נסה לחפש שם אחר או נקה את החיפוש.</p>
+            <button
+              type="button"
+              onClick={() => {
+                onSearchChange('');
+                searchInputRef.current?.focus();
+              }}
+              className="px-4 py-1.5 text-xs font-medium rounded-full bg-accent hover:bg-accent-hover text-white transition-colors"
+            >
+              נקה חיפוש
+            </button>
+          </div>
+        ) : (
+          <div className="text-center p-8 text-text-secondary">
+            <h2 className="text-xl font-semibold">{currentSortOrder === 'category_percent100' ? 'אין תחנות 100% בתצוגה זו' : allSettings.filter === StationFilter.Favorites ? 'אין תחנות במועדפים' : 'לא נמצאו תחנות'}</h2>
+            <p>{currentSortOrder === 'category_percent100' ? (allSettings.filter === StationFilter.Favorites ? 'אין לך כרגע תחנות 100% במועדפים.' : 'נסה לרענן את העמוד כדי לטעון את תחנות 100%.') : allSettings.filter === StationFilter.Favorites ? 'אפשר להוסיף תחנות על ידי לחיצה על כפתור הכוכב.' : 'נסה לרענן את העמוד.'}</p>
+          </div>
+        )}
       </main>
       <SettingsPanel 
         isOpen={isSettingsOpen} 
